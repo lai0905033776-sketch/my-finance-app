@@ -1,0 +1,361 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  Plus, 
+  Wallet, 
+  CreditCard, 
+  Smartphone, 
+  PieChart, 
+  TrendingDown, 
+  TrendingUp,
+  History,
+  Settings,
+  Bell,
+  AlertCircle,
+  CheckCircle2,
+  ChevronRight,
+  X,
+  Save
+} from 'lucide-react';
+
+// 定義大項與小項的對應關係
+const CATEGORY_MAP = {
+  '餐飲': ['早餐', '午餐', '晚餐', '點心宵夜', '飲料'],
+  '購物': ['日常用品', '衣服飾品', '電子產品', '美妝保養'],
+  '交通': ['公車捷運', '計程車', '加油', '停車費'],
+  '娛樂': ['電影', '遊戲', '運動', '旅遊']
+};
+
+const App = () => {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [showToast, setShowToast] = useState(null);
+  const [transactions, setTransactions] = useState([
+    { id: 1, date: '2023-10-27', amount: -150, category: '餐飲', subCategory: '午餐', note: '巷口麵店', method: 'Line Pay', isPending: false },
+    { id: 2, date: '2023-10-26', amount: -2500, category: '交通', subCategory: '加油', note: '台亞加油站', method: '信用卡', isPending: false },
+  ]);
+
+  // 分類編輯器的狀態
+  const [editingTx, setEditingTx] = useState(null);
+  const [step, setStep] = useState(1); // 1: 大類, 2: 小類, 3: 詳細內容
+  const [tempData, setTempData] = useState({ category: '', subCategory: '', note: '' });
+
+  // 計算統計數據
+  const stats = useMemo(() => {
+    const validTxs = transactions.filter(t => !t.isPending);
+    const totalIncome = validTxs.filter(t => t.amount > 0).reduce((acc, t) => acc + t.amount, 0);
+    const totalExpense = Math.abs(validTxs.filter(t => t.amount < 0).reduce((acc, t) => acc + t.amount, 0));
+    const balance = totalIncome - totalExpense;
+    
+    const byMethod = validTxs.filter(t => t.amount < 0).reduce((acc, t) => {
+      acc[t.method] = (acc[t.method] || 0) + Math.abs(t.amount);
+      return acc;
+    }, {});
+
+    return { totalIncome, totalExpense, balance, byMethod };
+  }, [transactions]);
+
+  // 開啟編輯器並初始化狀態
+  const openEditor = (tx) => {
+    setEditingTx(tx);
+    setTempData({ category: tx.category === '未分類' ? '' : tx.category, subCategory: '', note: '' });
+    setStep(1);
+  };
+
+  // 儲存最終的分類與備註
+  const saveClassification = () => {
+    setTransactions(transactions.map(t => 
+      t.id === editingTx.id 
+        ? { ...t, ...tempData, isPending: false } 
+        : t
+    ));
+    setEditingTx(null);
+    setShowToast({
+      type: 'success',
+      message: '分類成功！',
+      icon: <CheckCircle2 className="text-green-500" size={20} />
+    });
+  };
+
+  // 處理重複偵測與新增
+  const handleAddTransaction = (newTx) => {
+    const isDuplicate = transactions.find(t => 
+      t.amount === newTx.amount && 
+      t.date === newTx.date &&
+      !t.isPending
+    );
+
+    if (isDuplicate) {
+      setShowToast({
+        type: 'warning',
+        message: `偵測到重複交易！已與 ${isDuplicate.method} 合併`,
+        icon: <AlertCircle className="text-amber-500" size={20} />
+      });
+      return;
+    }
+
+    setTransactions([newTx, ...transactions]);
+    if (newTx.isPending) {
+      openEditor(newTx);
+    }
+  };
+
+  // 模擬連動通知
+  const simulateRecord = (method) => {
+    const newItem = {
+      id: Date.now(),
+      date: new Date().toISOString().split('T')[0],
+      amount: -7,
+      category: '未分類',
+      subCategory: '',
+      note: '',
+      method: method,
+      isPending: true
+    };
+    handleAddTransaction(newItem);
+  };
+
+  useEffect(() => {
+    if (showToast) {
+      const timer = setTimeout(() => setShowToast(null), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [showToast]);
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-24 overflow-x-hidden">
+      {/* 提示訊息 */}
+      {showToast && (
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[60] w-[90%] max-w-sm animate-bounce-in">
+          <div className="bg-white border border-slate-100 shadow-2xl rounded-2xl p-4 flex items-center gap-3">
+            {showToast.icon}
+            <p className="text-sm font-medium text-slate-700">{showToast.message}</p>
+          </div>
+        </div>
+      )}
+
+      {/* 多層級分類選擇器 Modal */}
+      {editingTx && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center">
+          <div className="bg-white w-full max-w-md rounded-t-[2.5rem] sm:rounded-[2rem] p-8 shadow-2xl animate-slide-up">
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-xl font-bold">分類此筆消費</h2>
+              <button onClick={() => setEditingTx(null)} className="p-2 bg-slate-100 rounded-full text-slate-400">
+                <X size={20}/>
+              </button>
+            </div>
+
+            {/* 進度條 */}
+            <div className="mb-8 flex gap-3">
+              {[1, 2, 3].map(i => (
+                <div key={i} className={`h-2 flex-1 rounded-full transition-all duration-300 ${step >= i ? 'bg-indigo-600 shadow-sm shadow-indigo-100' : 'bg-slate-100'}`} />
+              ))}
+            </div>
+
+            <div className="min-h-[320px]">
+              {/* 第一步：選擇大項 */}
+              {step === 1 && (
+                <div className="grid grid-cols-2 gap-4">
+                  {Object.keys(CATEGORY_MAP).map(cat => (
+                    <button 
+                      key={cat}
+                      onClick={() => { setTempData({...tempData, category: cat}); setStep(2); }}
+                      className="p-5 border-2 border-slate-50 hover:border-indigo-200 hover:bg-indigo-50 rounded-3xl text-left transition-all active:scale-95"
+                    >
+                      <span className="text-2xl mb-2 block">
+                        {cat === '餐飲' ? '🍱' : cat === '購物' ? '🛍️' : cat === '交通' ? '🚗' : '🎮'}
+                      </span>
+                      <span className="font-bold text-slate-700">{cat}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 第二步：選擇小項 */}
+              {step === 2 && (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 text-sm text-indigo-600 font-bold bg-indigo-50 w-fit px-3 py-1 rounded-full mb-2">
+                    {tempData.category}
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    {CATEGORY_MAP[tempData.category].map(sub => (
+                      <button 
+                        key={sub}
+                        onClick={() => { setTempData({...tempData, subCategory: sub}); setStep(3); }}
+                        className="p-4 bg-slate-50 hover:bg-indigo-600 hover:text-white rounded-2xl font-bold transition-all text-center active:scale-95"
+                      >
+                        {sub}
+                      </button>
+                    ))}
+                  </div>
+                  <button onClick={() => setStep(1)} className="w-full mt-6 text-slate-400 text-sm font-bold py-2">← 返回大項選擇</button>
+                </div>
+              )}
+
+              {/* 第三步：填寫詳細內容 */}
+              {step === 3 && (
+                <div className="space-y-5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-wider">
+                    <span>{tempData.category}</span>
+                    <ChevronRight size={12}/>
+                    <span>{tempData.subCategory}</span>
+                  </div>
+                  
+                  <div className="space-y-2">
+                    <label className="text-sm font-bold text-slate-700 ml-1">詳細內容 (吃了什麼 / 買了什麼)</label>
+                    <input 
+                      autoFocus
+                      type="text"
+                      placeholder="例如：御飯糰、麥當勞..."
+                      className="w-full p-5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-indigo-600 focus:bg-white outline-none text-lg transition-all"
+                      value={tempData.note}
+                      onChange={(e) => setTempData({...tempData, note: e.target.value})}
+                      onKeyPress={(e) => e.key === 'Enter' && saveClassification()}
+                    />
+                  </div>
+                  
+                  <button 
+                    onClick={saveClassification}
+                    className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-bold text-lg flex items-center justify-center gap-2 shadow-xl shadow-indigo-100 active:scale-95 transition-all mt-4"
+                  >
+                    <Save size={20}/> 儲存紀錄
+                  </button>
+                  <button onClick={() => setStep(2)} className="w-full text-slate-400 text-sm font-bold py-2">← 返回小項選擇</button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 頂部資訊區 */}
+      <header className="bg-indigo-600 text-white p-6 rounded-b-[2.5rem] shadow-xl">
+        <div className="flex justify-between items-center mb-8">
+          <h1 className="text-xl font-bold tracking-tight">智能記帳管家</h1>
+          <div className="flex gap-4">
+            <button className="relative p-2 hover:bg-white/10 rounded-full transition-colors">
+              <Bell size={22} />
+              {transactions.some(t => t.isPending) && (
+                <span className="absolute top-2 right-2 w-2.5 h-2.5 bg-red-400 rounded-full border-2 border-indigo-600 animate-pulse"></span>
+              )}
+            </button>
+            <button className="p-2 hover:bg-white/10 rounded-full transition-colors"><Settings size={22} /></button>
+          </div>
+        </div>
+        
+        <div className="bg-white/10 p-7 rounded-[2rem] backdrop-blur-lg border border-white/20">
+          <p className="text-xs text-indigo-100 uppercase tracking-[0.2em] font-black opacity-80 mb-2">本月可用餘額</p>
+          <div className="flex items-baseline gap-2">
+            <span className="text-xl font-medium text-indigo-200">NT$</span>
+            <span className="text-4xl font-black tabular-nums">{stats.balance.toLocaleString()}</span>
+          </div>
+        </div>
+      </header>
+
+      {/* 主要內容 */}
+      <main className="p-6 max-w-md mx-auto">
+        
+        {/* 模擬功能按鈕 */}
+        <section className="mb-10">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xs font-black text-slate-400 uppercase tracking-widest">模擬連動通知</h2>
+            <div className="h-[1px] flex-1 bg-slate-200 ml-4"></div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <button 
+              onClick={() => simulateRecord('Line Pay')}
+              className="flex flex-col items-center p-5 bg-white rounded-3xl shadow-sm border border-slate-100 active:scale-95 transition-all hover:shadow-md"
+            >
+              <div className="w-12 h-12 bg-green-500 text-white rounded-2xl flex items-center justify-center mb-3 shadow-lg shadow-green-100">
+                <Smartphone size={24} />
+              </div>
+              <span className="text-xs font-bold text-slate-600">Line Pay 支付</span>
+            </button>
+            <button 
+              onClick={() => simulateRecord('信用卡')}
+              className="flex flex-col items-center p-5 bg-white rounded-3xl shadow-sm border border-slate-100 active:scale-95 transition-all hover:shadow-md"
+            >
+              <div className="w-12 h-12 bg-blue-600 text-white rounded-2xl flex items-center justify-center mb-3 shadow-lg shadow-blue-100">
+                <CreditCard size={24} />
+              </div>
+              <span className="text-xs font-bold text-slate-600">信用卡 扣款</span>
+            </button>
+          </div>
+        </section>
+
+        {/* 交易清單 */}
+        <section>
+          <div className="flex justify-between items-center mb-5">
+            <h2 className="text-lg font-black text-slate-800 flex items-center gap-2">
+              <History size={20} className="text-indigo-600" /> 最近活動
+            </h2>
+          </div>
+          
+          <div className="space-y-4">
+            {transactions.map(item => (
+              <div 
+                key={item.id} 
+                onClick={() => item.isPending && openEditor(item)}
+                className={`bg-white p-5 rounded-3xl shadow-sm flex items-center gap-4 border-2 transition-all relative overflow-hidden ${item.isPending ? 'border-amber-400 cursor-pointer animate-pulse-soft' : 'border-transparent'}`}
+              >
+                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${item.isPending ? 'bg-amber-100 text-amber-600' : 'bg-slate-50 text-slate-500'}`}>
+                  {item.isPending ? <AlertCircle size={28} /> : (item.method === 'Line Pay' ? <Smartphone size={24} /> : <CreditCard size={24} />)}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className={`font-bold text-sm truncate ${item.isPending ? 'text-amber-700 italic' : 'text-slate-800'}`}>
+                    {item.isPending ? '待分類消費紀錄...' : (item.note || item.subCategory)}
+                  </h3>
+                  <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1.5 font-bold uppercase tracking-wider">
+                    <span className={`px-2 py-0.5 rounded-full ${item.isPending ? 'bg-amber-50 text-amber-500' : 'bg-slate-100 text-slate-500'}`}>
+                      {item.category}
+                    </span>
+                    <span>•</span>
+                    <span className={item.method === 'Line Pay' ? 'text-green-600' : 'text-blue-600'}>{item.method}</span>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className={`font-black text-base tabular-nums ${item.amount > 0 ? 'text-green-600' : 'text-slate-900'}`}>
+                    {item.amount.toLocaleString()}
+                  </div>
+                  <div className="text-[10px] text-slate-300 font-bold mt-1 uppercase">{item.date}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      {/* 底部選單 */}
+      <nav className="fixed bottom-0 left-0 right-0 bg-white/80 backdrop-blur-2xl border-t border-slate-100 px-10 py-5 flex justify-between items-center z-40">
+        <button className="text-indigo-600 scale-110 transition-transform"><PieChart size={24} strokeWidth={2.5} /></button>
+        <button className="text-slate-300 hover:text-indigo-400 transition-colors"><History size={24} strokeWidth={2.5} /></button>
+        <div className="relative -top-8">
+          <button className="w-16 h-16 bg-indigo-600 text-white rounded-[1.5rem] shadow-2xl shadow-indigo-200 flex items-center justify-center rotate-45 active:scale-90 transition-all group">
+            <div className="-rotate-45 group-hover:scale-110 transition-transform"><Plus size={32} strokeWidth={3} /></div>
+          </button>
+        </div>
+        <button className="text-slate-300 hover:text-indigo-400 transition-colors"><CreditCard size={24} strokeWidth={2.5} /></button>
+        <button className="text-slate-300 hover:text-indigo-400 transition-colors"><Settings size={24} strokeWidth={2.5} /></button>
+      </nav>
+
+      <style>{`
+        @keyframes bounce-in {
+          0% { transform: translate(-50%, -20px); opacity: 0; }
+          60% { transform: translate(-50%, 5px); opacity: 1; }
+          100% { transform: translate(-50%, 0); }
+        }
+        @keyframes slide-up {
+          from { transform: translateY(100%); }
+          to { transform: translateY(0); }
+        }
+        @keyframes pulse-soft {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.95; transform: scale(0.99); }
+        }
+        .animate-bounce-in { animation: bounce-in 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        .animate-slide-up { animation: slide-up 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+        .animate-pulse-soft { animation: pulse-soft 2s infinite ease-in-out; }
+      `}</style>
+    </div>
+  );
+};
+
+export default App;
